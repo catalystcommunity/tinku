@@ -509,22 +509,58 @@ def _release_version(root: Path) -> tuple[str, str]:
     return tag, RELEASE_TAG.fullmatch(tag).group("version")
 
 
-def _configure_git(root: Path) -> None:
-    repository = _require("TINKU_REPOSITORY")
-    token = _require("GITHUB_PAT")
-    _run(["git", "config", "user.name",
-          os.environ.get("GIT_USER_NAME", "Catalyst Community (automation)")], cwd=root)
-    _run(["git", "config", "user.email",
-          os.environ.get("GIT_USER_EMAIL", "catalystcommunityci@todandlorna.com")], cwd=root)
-    # The URL carries the token, so this one command is not logged.
-    result = subprocess.run(
-        ["git", "remote", "set-url", "origin",
-         f"https://x-access-token:{token}@github.com/{repository}.git"],
-        cwd=root, check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-    )
-    if result.returncode != 0:
-        raise RuntimeError("could not point the remote at the authenticated URL")
-    log_stdout("+ git remote set-url origin (token not shown)")
+def _configure_native_writer(checkout: Path, repository: str, variable: str) -> None:
+    """Give Git the credential for this checkout only."""
+    url = f"https://vcsstar.catalystsquad.com/{repository}.git"
+    if not os.environ.get(variable):
+        raise RuntimeError(f"Missing {variable}")
+    for flags in ([], ["--push"]):
+        origin = subprocess.check_output(
+            ["git", "remote", "get-url", *flags, "--all", "origin"], cwd=checkout, text=True,
+        )
+        if origin.splitlines() != [url]:
+            raise RuntimeError(f"Expected the VCSStar origin for {repository}")
+    helper = f"""!f() {{ if test "$1" = get; then printf 'username=git\\npassword=%s\\n' "${variable}"; fi; }}; f"""
+    for args in (
+        ["user.name", os.environ.get("GIT_USER_NAME", "Catalyst Community (automation)")],
+        ["user.email", os.environ.get("GIT_USER_EMAIL", "catalystcommunityci@todandlorna.com")],
+        ["credential.useHttpPath", "true"],
+        ["http.followRedirects", "false"],
+        ["--replace-all", f"credential.{url}.helper", ""],
+        ["--add", f"credential.{url}.helper", helper],
+    ):
+        subprocess.run(["git", "config", "--local", *args], cwd=checkout, check=True)
+
+
+def _wait_for_github_tag(repository: str, tag: str) -> None:
+    ref = f"refs/tags/{tag}"
+    def read(host: str) -> list[str]:
+        return subprocess.check_output(
+            ["git", "ls-remote", "--refs", f"https://{host}/{repository}.git", ref],
+            text=True,
+        ).split()
+    native = read("vcsstar.catalystsquad.com")
+    if len(native) != 2 or native[1] != ref:
+        raise RuntimeError(f"Missing VCSStar tag {tag}")
+    deadline = time.monotonic() + 45 * 60
+    while True:
+        github = read("github.com")
+        if github == native:
+            return
+        if github or time.monotonic() >= deadline:
+            raise RuntimeError(f"GitHub does not have {tag} at the VCSStar commit")
+        time.sleep(15)
+
+
+def _configure_git(root: Path, repository: str) -> None:
+    if repository != "catalystcommunity/tinku":
+        raise RuntimeError("Unexpected release repository")
+    if os.environ.get("REACTORCIDE_CI_SOURCE_URL") != f"https://vcsstar.catalystsquad.com/{repository}.git":
+        raise RuntimeError("Expected the trusted VCSStar checkout")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    if head != os.environ.get("REACTORCIDE_SHA"):
+        raise RuntimeError("Unexpected source revision")
+    _configure_native_writer(root, repository, "VCSSTAR_GIT_TOKEN")
 
 
 def _release_tag(root: Path) -> None:
@@ -536,12 +572,15 @@ def _release_tag(root: Path) -> None:
     and no tags, so all three have to be arranged here — a shallow history
     silently produces the WRONG version rather than an error.
     """
-    _configure_git(root)
+    _configure_git(root, _require("TINKU_REPOSITORY"))
 
     _section("Putting the checkout on main, with its history and tags")
     _run(["git", "fetch", "--unshallow", "origin"], cwd=root, check=False)
     _run(["git", "fetch", "--tags", "--prune", "--force", "origin",
           "+refs/heads/main:refs/remotes/origin/main"], cwd=root)
+    main_sha = subprocess.check_output(["git", "rev-parse", "origin/main"], cwd=root, text=True).strip()
+    if main_sha != os.environ.get("REACTORCIDE_SHA"):
+        raise RuntimeError("VCSStar main advanced beyond the tested merge")
     _run(["git", "checkout", "-B", "main", "origin/main"], cwd=root)
 
     binary = _install_semver_tags()
@@ -726,6 +765,7 @@ def _release_github(root: Path) -> None:
     tag, version = _release_version(root)
     repository = _require("TINKU_REPOSITORY")
 
+    _wait_for_github_tag(repository, tag)
     _section(f"Releasing {tag}")
     try:
         existing = _github("GET", f"/repos/{repository}/releases/tags/{tag}")
