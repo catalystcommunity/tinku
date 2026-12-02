@@ -14,4 +14,4 @@ environment:
   # The identity every other catalystcommunity job commits as.
   GIT_USER_NAME: "Catalyst Community (automation)"
   GIT_USER_EMAIL: "catalystcommunityci@todandlorna.com"
-  GITHUB_PAT: "${secret:catalystcommunity/ci:githubpat}"
+  VCSSTAR_GIT_TOKEN: "${secret:catalystcommunity/tinku/release:git}"
