@@ -472,12 +472,14 @@ RELEASE_TAG = re.compile(r"^v(?P<version>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1
 GITHUB_API = "https://api.github.com"
 
 
-def _github(method: str, path: str, body: dict | None = None) -> dict:
-    """One call to the GitHub API with the job's token."""
-    token = _require("GITHUB_PAT")
+def _github(
+    method: str, path: str, body: dict | None = None, *, authenticated: bool = True,
+) -> dict:
+    """Call the GitHub API for release metadata or publication."""
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(GITHUB_API + path, data=data, method=method)
-    request.add_header("Authorization", f"Bearer {token}")
+    if authenticated:
+        request.add_header("Authorization", f"Bearer {_require('GITHUB_PAT')}")
     request.add_header("Accept", "application/vnd.github+json")
     if data is not None:
         request.add_header("Content-Type", "application/json")
@@ -683,7 +685,7 @@ def _install_semver_tags() -> Path:
     if shutil.which("semver-tags"):
         return Path(shutil.which("semver-tags"))
 
-    latest = _github("GET", "/repos/catalystcommunity/semver-tags/releases/latest")
+    latest = _github("GET", "/repos/catalystcommunity/semver-tags/releases/latest", authenticated=False)
     url = next(
         (asset.get("browser_download_url") for asset in latest.get("assets", [])
          if isinstance(asset, dict) and asset.get("name") == "semver-tags.tar.gz"),
