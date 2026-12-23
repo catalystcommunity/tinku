@@ -2,7 +2,6 @@ package federation
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -12,10 +11,10 @@ import (
 	"time"
 
 	regularrp "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go"
-	api "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go/generated"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
 
-// LocalKeyring is this instance's own Ed25519 signing keys — the
+// LocalKeyring is this instance's own ML-DSA-65 signing keys — the
 // APPLICATION side of docs/application-keys.md's protocol. Tinku generates
 // and holds every private key here; a linkkeys home domain never sees one.
 // LocalKeyring implements Signer by picking any one of its currently active
@@ -44,11 +43,11 @@ type LocalKeyring struct {
 	rng  func(n int) (int, error) // key selection; overridden in tests for determinism
 }
 
-// localKey is one Ed25519 signing key this instance holds.
+// localKey is one ML-DSA-65 signing key this instance holds.
 type localKey struct {
 	KeyID     string
-	Seed      [ed25519.SeedSize]byte
-	PublicKey [ed25519.PublicKeySize]byte
+	Seed      [seedSize]byte
+	PublicKey []byte
 	CreatedAt time.Time
 	// RetiredAt is set once this instance has locally stopped offering the
 	// key for new signatures — it does not by itself revoke the key at any
@@ -56,11 +55,14 @@ type localKey struct {
 	RetiredAt *time.Time
 }
 
+// seedSize is the length of a private key seed. The full key comes from it.
+const seedSize = regularrp.PrivateKeySeedSize
+
 // KeyInfo is the public-facing view of one local key: enough to enroll or
 // renew it, never the private material.
 type KeyInfo struct {
 	KeyID     string
-	PublicKey [ed25519.PublicKeySize]byte
+	PublicKey []byte
 	CreatedAt time.Time
 	Active    bool
 }
@@ -179,7 +181,7 @@ func (kr *LocalKeyring) ActiveSigners(excludeKeyID string) []regularrp.Applicati
 		}
 		seed := make([]byte, len(k.Seed))
 		copy(seed, k.Seed[:])
-		out = append(out, regularrp.ApplicationSigner{KeyID: k.KeyID, Algorithm: api.KeyAlgorithmEd25519, PrivateKeyBytes: seed})
+		out = append(out, regularrp.ApplicationSigner{KeyID: k.KeyID, Algorithm: applicationKeyCryptoAlgorithm, PrivateKeyBytes: seed})
 	}
 	return out
 }
@@ -196,17 +198,29 @@ func (kr *LocalKeyring) SignerFor(keyID string) (regularrp.ApplicationSigner, bo
 		if k.KeyID == keyID {
 			seed := make([]byte, len(k.Seed))
 			copy(seed, k.Seed[:])
-			return regularrp.ApplicationSigner{KeyID: k.KeyID, Algorithm: api.KeyAlgorithmEd25519, PrivateKeyBytes: seed}, true
+			return regularrp.ApplicationSigner{KeyID: k.KeyID, Algorithm: applicationKeyCryptoAlgorithm, PrivateKeyBytes: seed}, true
 		}
 	}
 	return regularrp.ApplicationSigner{}, false
 }
 
+// publicKey returns the public key of one local key.
+func (kr *LocalKeyring) publicKey(keyID string) ([]byte, bool) {
+	kr.mu.Lock()
+	defer kr.mu.Unlock()
+	for _, k := range kr.keys {
+		if k.KeyID == keyID {
+			return k.PublicKey, true
+		}
+	}
+	return nil, false
+}
+
 // ApplicationKeyAlgorithm is what LocalKeyring.Algorithm returns: the
 // federation.Signer/Verifier "algorithm" field, naming the whole signing
-// scheme (linkkeys application-key attestations over Ed25519), not merely
+// scheme (linkkeys application-key attestations over ML-DSA-65), not merely
 // the cryptographic primitive.
-const ApplicationKeyAlgorithm = "linkkeys-application-key-ed25519-v1"
+const ApplicationKeyAlgorithm = "linkkeys-application-key-ml-dsa-65-v1"
 
 func (kr *LocalKeyring) Address() string   { return kr.address }
 func (kr *LocalKeyring) Algorithm() string { return ApplicationKeyAlgorithm }
@@ -249,8 +263,24 @@ func (kr *LocalKeyring) SignWithContext(_ context.Context, sigContext string, bo
 	key := kr.keys[active[pick]]
 
 	message := signatureInput(sigContext, body)
-	sig := ed25519.Sign(ed25519.NewKeyFromSeed(key.Seed[:]), message)
+	sig, err := signMessage(key.Seed, message)
+	if err != nil {
+		return "", "", err
+	}
 	return base64.RawURLEncoding.EncodeToString(sig), key.KeyID, nil
+}
+
+// signMessage signs message with an ML-DSA-65 seed: pure mode, an empty
+// context, and hedged (randomized), which is the form that
+// regularrp.VerifySignature checks. The SDK exports no function that signs an
+// application's own message, so this calls the library that the SDK uses.
+func signMessage(seed [seedSize]byte, message []byte) ([]byte, error) {
+	_, private := mldsa65.NewKeyFromSeed(&seed)
+	sig := make([]byte, mldsa65.SignatureSize)
+	if err := mldsa65.SignTo(private, message, nil, true, sig); err != nil {
+		return nil, fmt.Errorf("federation: signing: %w", err)
+	}
+	return sig, nil
 }
 
 func (kr *LocalKeyring) rand(n int) (int, error) {
@@ -288,11 +318,17 @@ func newKeyID() string {
 // see docs/OPERATING.md, "Federation signing keys".
 // ---------------------------------------------------------------------------
 
-// keyringSecretV1 is the on-disk/on-wire shape of MarshalSecret's output.
+// keyringVersion is the version MarshalSecret writes and the only one
+// LoadKeyring reads. Version 2 holds ML-DSA-65 seeds. Version 1 held Ed25519
+// seeds, and both are 32 bytes: without the version, an old seed would load
+// as a different key that no home domain attests.
+const keyringVersion = 2
+
+// keyringSecret is the on-disk/on-wire shape of MarshalSecret's output.
 // It is deliberately NOT the CSIL-generated codec: this is a local secret
 // this instance reads from its own configuration, never sent to, or
 // received from, another instance or a home domain.
-type keyringSecretV1 struct {
+type keyringSecret struct {
 	Version int                `json:"version"`
 	Address string             `json:"address"`
 	Keys    []keyringSecretKey `json:"keys"`
@@ -300,7 +336,7 @@ type keyringSecretV1 struct {
 
 type keyringSecretKey struct {
 	KeyID     string     `json:"key_id"`
-	Seed      string     `json:"seed"` // base64url(32-byte Ed25519 seed) — see the package doc: never logged
+	Seed      string     `json:"seed"` // base64url(32-byte ML-DSA-65 seed) — see the package doc: never logged
 	CreatedAt time.Time  `json:"created_at"`
 	RetiredAt *time.Time `json:"retired_at,omitempty"`
 }
@@ -311,7 +347,7 @@ type keyringSecretKey struct {
 func (kr *LocalKeyring) MarshalSecret() ([]byte, error) {
 	kr.mu.Lock()
 	defer kr.mu.Unlock()
-	out := keyringSecretV1{Version: 1, Address: kr.address}
+	out := keyringSecret{Version: keyringVersion, Address: kr.address}
 	for _, k := range kr.keys {
 		out.Keys = append(out.Keys, keyringSecretKey{
 			KeyID:     k.KeyID,
@@ -329,11 +365,15 @@ func (kr *LocalKeyring) MarshalSecret() ([]byte, error) {
 // cannot sign, or cannot ever be revoked by its own siblings, so it is
 // better to refuse it at boot than to run with it silently.
 func LoadKeyring(data []byte) (*LocalKeyring, error) {
-	var in keyringSecretV1
+	var in keyringSecret
 	if err := json.Unmarshal(data, &in); err != nil {
 		return nil, fmt.Errorf("federation: decoding the signing keyring: %w", err)
 	}
-	if in.Version != 1 {
+	if in.Version == 1 {
+		return nil, fmt.Errorf("federation: the signing keyring holds Ed25519 keys, which are no longer supported: " +
+			"run `tinku federation generate-keys` and enroll the new keys")
+	}
+	if in.Version != keyringVersion {
 		return nil, fmt.Errorf("federation: signing keyring has unknown version %d", in.Version)
 	}
 	if in.Address == "" {
@@ -354,16 +394,16 @@ func LoadKeyring(data []byte) (*LocalKeyring, error) {
 		}
 		seen[k.KeyID] = true
 		seedBytes, err := base64.RawURLEncoding.DecodeString(k.Seed)
-		if err != nil || len(seedBytes) != ed25519.SeedSize {
+		if err != nil || len(seedBytes) != seedSize {
 			return nil, fmt.Errorf("federation: signing keyring has a malformed seed for key %q", k.KeyID)
 		}
-		var seed [ed25519.SeedSize]byte
-		copy(seed[:], seedBytes)
-		pub := ed25519.NewKeyFromSeed(seedBytes).Public().(ed25519.PublicKey)
-		var pubArr [ed25519.PublicKeySize]byte
-		copy(pubArr[:], pub)
+		seed := [seedSize]byte(seedBytes)
+		pub, err := regularrp.SigningPublicKey(applicationKeyCryptoAlgorithm, seed)
+		if err != nil {
+			return nil, fmt.Errorf("federation: signing keyring key %q: %w", k.KeyID, err)
+		}
 		kr.keys = append(kr.keys, localKey{
-			KeyID: k.KeyID, Seed: seed, PublicKey: pubArr,
+			KeyID: k.KeyID, Seed: seed, PublicKey: pub,
 			CreatedAt: k.CreatedAt.UTC(), RetiredAt: k.RetiredAt,
 		})
 		if k.RetiredAt == nil {

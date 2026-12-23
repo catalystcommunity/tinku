@@ -54,8 +54,10 @@ func New(cfg config.Config, st store.Store, pki csilservices.PKIClient, svcs Ser
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+RPCMountPath, s.handleRPC)
-	// The identity provider can only redirect a browser to a plain GET URL,
-	// so this one step of the login flow cannot be a CSIL op.
+	// The identity provider can only send the browser with a plain form, so
+	// this one step of the login flow cannot be a CSIL op. GET is for an
+	// identity provider from before the post-quantum release.
+	mux.HandleFunc("POST /auth/callback", s.handleAuthCallback)
 	mux.HandleFunc("GET /auth/callback", s.handleAuthCallback)
 
 	var handler http.Handler = mux

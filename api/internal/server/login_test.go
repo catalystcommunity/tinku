@@ -142,7 +142,7 @@ func loginClient(t *testing.T) *http.Client {
 	}
 }
 
-func beginLogin(t *testing.T, client *http.Client, ts *httptest.Server) string {
+func beginLogin(t *testing.T, client *http.Client, ts *httptest.Server) csil.BeginLoginResponse {
 	t.Helper()
 	resp := call(t, client, ts.URL, "auth", "begin-login",
 		mustEncode(csil.EncodeBeginLoginRequest(csil.BeginLoginRequest{Domain: "idp.test"})))
@@ -151,7 +151,19 @@ func beginLogin(t *testing.T, client *http.Client, ts *httptest.Server) string {
 	if err != nil {
 		t.Fatalf("decoding begin-login reply: %v", err)
 	}
-	return out.RedirectUrl
+	return out
+}
+
+// callback sends the browser back as the identity provider does: a form POST
+// with the sealed token in the body.
+func callback(t *testing.T, client *http.Client, ts *httptest.Server) *http.Response {
+	t.Helper()
+	res, err := client.PostForm(ts.URL+"/auth/callback", url.Values{"encrypted_token": {"sealed"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	return res
 }
 
 // TestLoginSendsItsClaimRequest pins the sign-request contract. From
@@ -165,10 +177,9 @@ func TestLoginSendsItsClaimRequest(t *testing.T) {
 	ts := newLoginServer(t, rp)
 	client := loginClient(t)
 
-	redirect := beginLogin(t, client, ts)
-	if !strings.HasPrefix(redirect, "https://idp.test/auth/authorize?") ||
-		!strings.Contains(redirect, "signed_request=signed-by-rp") {
-		t.Fatalf("redirect = %q", redirect)
+	begin := beginLogin(t, client, ts)
+	if begin.AuthorizeUrl != "https://idp.test/auth/authorize" || begin.SignedRequest != "signed-by-rp" {
+		t.Fatalf("begin-login = %+v", begin)
 	}
 
 	if len(rp.signed) != 1 {
@@ -188,13 +199,9 @@ func TestLoginSendsItsClaimRequest(t *testing.T) {
 		t.Errorf("optional claims = %+v, want display_name only", got.RequestedClaims.Optional)
 	}
 
-	res, err := client.Get(ts.URL + "/auth/callback?encrypted_token=" + url.QueryEscape("sealed"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != http.StatusFound {
-		t.Fatalf("callback status = %d, want 302", res.StatusCode)
+	res := callback(t, client, ts)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("callback status = %d, want 303", res.StatusCode)
 	}
 
 	if len(rp.userinfo) != 1 || rp.userinfo[0].ApiBase != "https://idp.test" || rp.userinfo[0].Domain != "idp.test" {
@@ -222,11 +229,7 @@ func TestLoginWithoutAHandleIsRefused(t *testing.T) {
 	client := loginClient(t)
 	beginLogin(t, client, ts)
 
-	res, err := client.Get(ts.URL + "/auth/callback?encrypted_token=sealed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
+	res := callback(t, client, ts)
 	if res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("callback status = %d, want 400", res.StatusCode)
 	}
@@ -241,11 +244,7 @@ func TestLoginFromAnotherDomainIsRefused(t *testing.T) {
 	client := loginClient(t)
 	beginLogin(t, client, ts)
 
-	res, err := client.Get(ts.URL + "/auth/callback?encrypted_token=sealed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
+	res := callback(t, client, ts)
 	if res.StatusCode != http.StatusForbidden {
 		t.Fatalf("callback status = %d, want 403", res.StatusCode)
 	}
@@ -261,16 +260,49 @@ func TestLoginForAnotherApplicationIsRefused(t *testing.T) {
 	client := loginClient(t)
 	beginLogin(t, client, ts)
 
-	res, err := client.Get(ts.URL + "/auth/callback?encrypted_token=sealed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode == http.StatusFound {
+	res := callback(t, client, ts)
+	if res.StatusCode == http.StatusSeeOther {
 		t.Fatal("callback logged in with an assertion for another application")
 	}
 	if len(rp.userinfo) != 0 {
 		t.Errorf("userinfo-fetch ran %d times for a refused assertion", len(rp.userinfo))
+	}
+}
+
+// TestCallbackTokenPlacement: the token is a form field of a POST. A GET with
+// the token in the query still works, for an identity provider from before the
+// post-quantum release. A token in the query of a POST is not read.
+func TestCallbackTokenPlacement(t *testing.T) {
+	for name, tc := range map[string]struct {
+		method, query, body string
+		want                int
+	}{
+		"POST form":          {http.MethodPost, "", "encrypted_token=sealed", http.StatusSeeOther},
+		"GET query":          {http.MethodGet, "?encrypted_token=sealed", "", http.StatusSeeOther},
+		"POST with no token": {http.MethodPost, "", "", http.StatusBadRequest},
+		"POST query only":    {http.MethodPost, "?encrypted_token=sealed", "", http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rp := &fakeRP{domain: "idp.test", audience: "tinku.test", userID: "u1",
+				claims: map[string]string{"handle": "ada"}}
+			ts := newLoginServer(t, rp)
+			client := loginClient(t)
+			beginLogin(t, client, ts)
+
+			req, err := http.NewRequest(tc.method, ts.URL+"/auth/callback"+tc.query, strings.NewReader(tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if res.StatusCode != tc.want {
+				t.Errorf("status = %d, want %d", res.StatusCode, tc.want)
+			}
+		})
 	}
 }
 

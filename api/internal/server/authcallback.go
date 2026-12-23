@@ -3,24 +3,33 @@ package server
 import (
 	"net/http"
 
+	regularrp "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go"
 	log "github.com/sirupsen/logrus"
 
 	"github.com/catalystcommunity/tinku/api/internal/csilservices"
 )
 
-// handleAuthCallback implements `GET /auth/callback` — the one step of the
+// handleAuthCallback implements `POST /auth/callback` — the one step of the
 // linkkeys login flow that cannot be a CSIL op, because an identity provider
-// redirects a browser to a plain GET URL and has no way to POST a CSIL-RPC
-// envelope.
+// posts a plain HTML form and has no way to send a CSIL-RPC envelope.
+//
+// The token is in the form body: with a post-quantum ciphertext it is too
+// large for a URL. The SDK also reads the query of a GET, for an identity
+// provider from before that change.
+//
+// The POST is cross-site, so the browser sends no SameSite=Lax cookie with
+// it. That is safe here because this handler reads none: the login state is
+// the self-verifying nonce. The session cookie it SETS can stay Lax.
 //
 // It is deliberately thin. Everything that decides anything — decrypt,
 // verify, audience check, nonce check, upsert, mint session — is
 // csilservices.CompleteLogin, so the HTTP entry point and any other caller
-// share one implementation. This handler only pulls the query parameter out,
+// share one implementation. This handler only pulls the token out,
 // calls it, and turns the result into a cookie and a redirect, or an error.
 func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
-	encryptedToken := r.URL.Query().Get("encrypted_token")
-	if encryptedToken == "" {
+	encryptedToken, err := regularrp.CallbackEncryptedToken(r)
+	if err != nil {
+		log.WithError(err).Info("auth callback: no token in the request")
 		http.Error(w, "missing encrypted_token", http.StatusBadRequest)
 		return
 	}
@@ -44,7 +53,8 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if redirectTo == "" {
 		redirectTo = "/"
 	}
-	http.Redirect(w, r, redirectTo, http.StatusFound)
+	// 303, not 302: the browser must follow a POST with a GET.
+	http.Redirect(w, r, redirectTo, http.StatusSeeOther)
 }
 
 // authCallbackError maps a CompleteLogin failure onto an HTTP status and a

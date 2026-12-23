@@ -1,7 +1,7 @@
 // Package linkkeys is the login client for tinku's linkkeys relying-party
 // (RP) server. The api never holds a private key: the RP server does. The
-// api calls its `Rp` service over CSIL-RPC on TCP+TLS, pinned to the RP's
-// certificate fingerprints, through the regular-rp Go SDK. Federation uses
+// api calls its `Rp` service over CSIL-RPC on TCP+TLS through the regular-rp
+// Go SDK. The RP proves one of its pinned domain keys on each connection. Federation uses
 // the same SDK transport for application keys (cmd/serve.go).
 //
 // Linkkeys keys standing consent by (user, RP domain, application). From
@@ -72,8 +72,9 @@ type Config struct {
 	// TCPAddress is the RP server's CSIL-RPC endpoint ("host:port").
 	TCPAddress string
 	// Fingerprints are the pinned SHA-256 hex fingerprints of the RP
-	// server's TLS key. They are the trust anchor: linkkeys certificates
-	// are self-signed by design.
+	// domain's signing keys: the `fp=` values of its DNS record. They are
+	// the trust anchor. The TLS certificate is a throwaway; the server
+	// proves one of these keys with a signature over the TLS session.
 	Fingerprints []string
 	// APIKey is the RP API key.
 	APIKey string
@@ -141,7 +142,7 @@ func ValidApplicationID(id string) error {
 // SignRequest asks the RP to sign an auth request bound to callbackURL and
 // nonce. It sends tinku's claim request. The RP names the application from
 // the API-key account. The result is base64url and goes on the IDP
-// authorize URL as `signed_request`.
+// authorize form as `signed_request`.
 func (c *Client) SignRequest(ctx context.Context, callbackURL, nonce string) (string, error) {
 	out, err := c.rp.SignRequest(ctx, api.RpSignRequest{
 		CallbackUrl:     callbackURL,

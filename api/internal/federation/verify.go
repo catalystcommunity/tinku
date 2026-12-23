@@ -2,11 +2,9 @@ package federation
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 
 	regularrp "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go"
-	api "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go/generated"
 )
 
 // PeerKeyResolver resolves and verifies another instance's linkkeys
@@ -54,8 +52,9 @@ var _ Verifier = (*ApplicationKeyVerifier)(nil)
 // ApplicationKeyAlgorithm (keyring.go), which names the whole SIGNING
 // SCHEME on the wire, not the bare primitive — see
 // regularrp.KeyForUse's own algorithm parameter, which this must match
-// exactly for a lookup to succeed.
-const applicationKeyCryptoAlgorithm = api.KeyAlgorithmEd25519
+// exactly for a lookup to succeed. An Ed25519 key is refused even before
+// linkkeys' own sunset for it: every signature here is post-quantum.
+const applicationKeyCryptoAlgorithm = regularrp.AlgorithmMlDsa65
 
 // Verify implements Verifier. It fails closed — returning the single
 // ErrUntrusted for every reason, per sign.go's rule not to tell a caller
@@ -92,7 +91,7 @@ func (v *ApplicationKeyVerifier) Verify(ctx context.Context, _ string, identity 
 	}
 
 	message := signatureInput(v.Context, body)
-	if !ed25519.Verify(ed25519.PublicKey(attestation.PublicKey), message, sigBytes) {
+	if err := regularrp.VerifySignature(attestation.Algorithm, attestation.PublicKey, message, sigBytes); err != nil {
 		return ErrUntrusted
 	}
 	return nil

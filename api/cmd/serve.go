@@ -299,7 +299,7 @@ type federationCrypto struct {
 // accident.
 //
 // TINKU_FEDERATION_SIGNING_KEYS set selects the real scheme: this
-// instance's own Ed25519 keyring (federation.LocalKeyring) signs, and a
+// instance's own ML-DSA-65 keyring (federation.LocalKeyring) signs, and a
 // peer verifies against a short-lived linkkeys application-key attestation
 // resolved through this instance's own RP — see docs/application-keys.md
 // in the linkkeys repo for the protocol.
@@ -361,12 +361,9 @@ func buildFederationCrypto(cfg config.Config) (federationCrypto, error) {
 		homeTransport, err := regularrp.NewPinnedRpcTransport(regularrp.PinnedRpcTransportOptions{
 			TCPAddress:   cfg.FederationHomeDomainTCPAddress,
 			Fingerprints: cfg.FederationHomeDomainFingerprints,
-			// The add-key/renew-attestation/start-key-challenge operations
-			// take no API key (the signed request is the authentication,
-			// per docs/application-keys.md's Operations table); this
-			// transport still needs a non-empty value to construct, and
-			// the home domain does not consult it for these ops.
-			APIKey: "unused-for-application-key-operations",
+			// No APIKey: the add-key/renew-attestation/start-key-challenge
+			// operations take none. The signed request is the
+			// authentication, per docs/application-keys.md.
 		})
 		if err != nil {
 			log.WithError(err).Warn("federation: could not configure the home-domain transport; this instance will not renew its own attestations")

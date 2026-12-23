@@ -66,9 +66,9 @@ node that starts as `localhost` keeps `localhost` in every address it made.
 | `TINKU_LINKKEYS_IDP_DOMAIN` | `--linkkeys-idp-domain` | The identity domain that tinku trusts. |
 | `TINKU_LINKKEYS_IDP_URL` | `--linkkeys-idp-url` | The base URL of the authorize page. |
 | `TINKU_LINKKEYS_RP_TCP_ADDRESS` | `--linkkeys-rp-tcp-address` | The CSIL-RPC address (`host:port`) of the relying-party server. |
-| `TINKU_LINKKEYS_RP_FINGERPRINTS` | `--linkkeys-rp-fingerprints` | Comma-separated SHA-256 hex pins of the relying-party TLS key. |
+| `TINKU_LINKKEYS_RP_FINGERPRINTS` | `--linkkeys-rp-fingerprints` | Comma-separated SHA-256 hex fingerprints of the signing keys of the relying-party domain. These are the `fp=` values of its `_linkkeys` DNS record. |
 | `TINKU_LINKKEYS_PKI_API_KEY` | `--linkkeys-pki-api-key` | The relying-party API key. |
-| `TINKU_APP_CALLBACK_URL` | `--app-callback-url` | The absolute URL of `GET /auth/callback`. |
+| `TINKU_APP_CALLBACK_URL` | `--app-callback-url` | The absolute URL of `POST /auth/callback`. |
 | `TINKU_LINKKEYS_DOMAIN` | `--linkkeys-domain` | The relying-party identity. It is the audience on an assertion. |
 | `TINKU_LINKKEYS_APPLICATION_ID` | `--linkkeys-application-id` | The application ID of the relying-party API-key account. Login refuses an assertion for a different application. The default is `TINKU_FEDERATION_APPLICATION_ID` (`tinku`). |
 | `TINKU_POST_LOGIN_REDIRECT_URL` | `--post-login-redirect-url` | Where the callback sends the browser. |
@@ -76,8 +76,25 @@ node that starts as `localhost` keeps `localhost` in every address it made.
 Login works only when the first six are set. Without them,
 `auth.begin-login` refuses and the reads continue to work.
 
-The API calls the relying party's `Rp` service over CSIL-RPC on TLS, pinned
-to the fingerprints. `TINKU_LINKKEYS_PKI_URL` and
+The API calls the relying party's `Rp` service over CSIL-RPC on TLS. On each
+connection, the relying party proves that it holds one of the pinned keys.
+The TLS certificate is not pinned. Do not put a proxy that terminates TLS
+between the API and the relying party: the proof then fails.
+
+The relying party must run linkkeys 0.17.0 or later. That release uses
+post-quantum keys. To upgrade:
+
+1. Upgrade the relying party. Follow `docs/UPGRADING.md` in the linkkeys
+   repository.
+2. While its DNS record lists the old and the new `fp=` values, set
+   `TINKU_LINKKEYS_RP_FINGERPRINTS` to all of them.
+3. Deploy this version of tinku. An earlier version cannot connect to the
+   upgraded relying party, and this version cannot connect to an earlier
+   relying party. Sign-in does not work between steps 1 and 3.
+4. When the DNS record lists only the new values, remove the old values from
+   the setting.
+
+`TINKU_LINKKEYS_PKI_URL` and
 `TINKU_LINKKEYS_PKI_ALLOW_INVALID_CERTS` are removed: the JSON routes that
 they pointed at do not exist on a linkkeys relying party. The API writes a
 warning if `TINKU_LINKKEYS_PKI_URL` is set.
@@ -238,7 +255,7 @@ There are two signing schemes:
 - **The development scheme.** This is the default. It signs with no key at
   all and proves nothing. It refuses to run outside `TINKU_ENV=dev` or
   `nonprod`, so it cannot be the scheme running in production by accident.
-- **The real scheme.** Tinku holds its own Ed25519 keys and signs with
+- **The real scheme.** Tinku holds its own ML-DSA-65 keys and signs with
   them. A peer checks a batch against a linkkeys attestation of the signing
   key, fetched through this instance's own RP. Set
   `TINKU_FEDERATION_SIGNING_KEYS` to switch to it.
@@ -258,6 +275,11 @@ other. Do not run this command with `--count` below 2.
 The JSON on stdout is a secret. It holds private key material. Put it
 straight into your secret store. Do not commit it, log it, or leave it in
 shell history.
+
+A keyring from before the post-quantum release holds Ed25519 keys. `serve`
+refuses it. Generate a new keyring and enroll it. The new enrollment has a
+new `instance_id`, so each peer must record your new identity. Instances
+exchange events only when both run the post-quantum release.
 
 #### Enroll the keys
 
@@ -279,10 +301,10 @@ into `TINKU_FEDERATION_INSTANCE_ID` below.
 | `TINKU_FEDERATION_APPLICATION_ID` | The application id linkkeys knows this as. Defaults to `tinku`. |
 | `TINKU_FEDERATION_INSTANCE_ID` | The application-instance id linkkeys assigned at enrollment. |
 | `TINKU_FEDERATION_RP_TCP_ADDRESS` | This instance's own regular RP: where `Rp/resolve-application-keys` is asked for a PEER's keys. |
-| `TINKU_FEDERATION_RP_FINGERPRINTS` | Comma-separated pinned TLS fingerprints of that RP. |
+| `TINKU_FEDERATION_RP_FINGERPRINTS` | Comma-separated `fp=` values of the DNS record of that RP's domain. |
 | `TINKU_FEDERATION_RP_API_KEY` | The RP API key. A secret — treat it the same way as `TINKU_FEDERATION_SIGNING_KEYS`. |
 | `TINKU_FEDERATION_HOME_DOMAIN_TCP_ADDRESS` | This instance's OWN home domain, for renewing its own keys' attestations. Optional: without it, renew by hand. |
-| `TINKU_FEDERATION_HOME_DOMAIN_FINGERPRINTS` | Comma-separated pinned TLS fingerprints of that home domain. |
+| `TINKU_FEDERATION_HOME_DOMAIN_FINGERPRINTS` | Comma-separated `fp=` values of the DNS record of that home domain. |
 
 `TINKU_FEDERATION_SUBJECT_USER_ID`, `TINKU_FEDERATION_APPLICATION_ID` and
 `TINKU_FEDERATION_INSTANCE_ID` are all required once

@@ -714,14 +714,16 @@ export function fromBeginLoginRequestCbor(bytes: Uint8Array): BeginLoginRequest 
 
 export function toBeginLoginResponseCborValue(v: BeginLoginResponse): CborValue {
   const csilMap = new Map<CborValue, CborValue>();
-  csilMap.set("redirect_url", v.redirectUrl);
+  csilMap.set("authorize_url", v.authorizeUrl);
+  csilMap.set("signed_request", v.signedRequest);
   return csilMap;
 }
 
 export function fromBeginLoginResponseCborValue(value: CborValue): BeginLoginResponse {
   asMap(value);
   return {
-    redirectUrl: asString(requireKey(value, "redirect_url")),
+    authorizeUrl: asString(requireKey(value, "authorize_url")),
+    signedRequest: asString(requireKey(value, "signed_request")),
   };
 }
 

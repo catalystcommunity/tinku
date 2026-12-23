@@ -280,7 +280,8 @@ SignedDelivery = {
     ;;; to check the signature against.
     key_id: text .size (1..128),
 
-    signature: text .size (1..4000),
+    ;;; Base64url with no padding. An ML-DSA-65 signature is 4412 characters.
+    signature: text .size (1..8000),
 
     ;;; The CBOR encoding of an EventBatch. Verified as bytes, then decoded
     ;;; — see the note at the top of this file.
@@ -333,7 +334,8 @@ SignedPeeringRequest = {
     subject_domain: text .size (1..253),
     application_id: text .size (1..128),
     instance_id: text .size (1..128),
-    signature: text .size (1..4000),
+    ;;; Base64url with no padding. An ML-DSA-65 signature is 4412 characters.
+    signature: text .size (1..8000),
     body: bytes
 }
 

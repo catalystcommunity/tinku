@@ -264,14 +264,20 @@ export interface BeginLoginRequest {
 }
 
 /**
- * Where the SPA must navigate the browser to continue the login flow. The
- * signed request inside this URL carries the self-verifying nonce.
+ * What the SPA must send to the identity provider to continue the login
+ * flow: a top-level form POST to `authorize_url` with the one field
+ * `signed_request`. The signed request carries the self-verifying nonce.
  */
 export interface BeginLoginResponse {
   /**
    * Absolute URL of the identity provider's authorize page.
    */
-  redirectUrl: string;
+  authorizeUrl: string;
+  /**
+   * The value of the form field `signed_request`. It is several kilobytes,
+   * so it must not go in a URL.
+   */
+  signedRequest: string;
 }
 
 /**
@@ -1790,6 +1796,9 @@ export interface SignedDelivery {
    * to check the signature against.
    */
   keyId: string;
+  /**
+   * Base64url with no padding. An ML-DSA-65 signature is 4412 characters.
+   */
   signature: string;
   /**
    * The CBOR encoding of an EventBatch. Verified as bytes, then decoded
@@ -1853,6 +1862,9 @@ export interface SignedPeeringRequest {
   subjectDomain: string;
   applicationId: string;
   instanceId: string;
+  /**
+   * Base64url with no padding. An ML-DSA-65 signature is 4412 characters.
+   */
   signature: string;
   body: Uint8Array;
 }
@@ -2484,7 +2496,7 @@ export function validateSignedDelivery(value: SignedDelivery): string[] {
   if (value.senderAddress.length < 3 || value.senderAddress.length > 317) errors.push("senderAddress: length must be between 3 and 317");
   if (value.algorithm.length < 1 || value.algorithm.length > 64) errors.push("algorithm: length must be between 1 and 64");
   if (value.keyId.length < 1 || value.keyId.length > 128) errors.push("keyId: length must be between 1 and 128");
-  if (value.signature.length < 1 || value.signature.length > 4000) errors.push("signature: length must be between 1 and 4000");
+  if (value.signature.length < 1 || value.signature.length > 8000) errors.push("signature: length must be between 1 and 8000");
   return errors;
 }
 
@@ -2504,7 +2516,7 @@ export function validateSignedPeeringRequest(value: SignedPeeringRequest): strin
   if (value.subjectDomain.length < 1 || value.subjectDomain.length > 253) errors.push("subjectDomain: length must be between 1 and 253");
   if (value.applicationId.length < 1 || value.applicationId.length > 128) errors.push("applicationId: length must be between 1 and 128");
   if (value.instanceId.length < 1 || value.instanceId.length > 128) errors.push("instanceId: length must be between 1 and 128");
-  if (value.signature.length < 1 || value.signature.length > 4000) errors.push("signature: length must be between 1 and 4000");
+  if (value.signature.length < 1 || value.signature.length > 8000) errors.push("signature: length must be between 1 and 8000");
   return errors;
 }
 

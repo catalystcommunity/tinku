@@ -100,7 +100,7 @@ export class AuthAsyncClient {
 
   /**
    * Start a login. The api signs a self-verifying nonce and returns the
-   * identity-provider URL for the browser to open.
+   * identity-provider URL and the signed request for the browser to POST.
    * @throws {ServiceErrorTypeRefusal} for the declared application error
    * @throws transport errors (network, timeout) raised by the transport
    */

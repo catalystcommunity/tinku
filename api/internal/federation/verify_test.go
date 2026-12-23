@@ -2,7 +2,6 @@ package federation
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"testing"
@@ -75,8 +74,8 @@ func usableKeySet(kr *LocalKeyring, extra ...regularrp.VerifiedApplicationKey) r
 		}
 		set.Keys = append(set.Keys, regularrp.VerifiedApplicationKey{
 			Attestation: api.ApplicationKeyAttestation{
-				KeyId: k.KeyID, KeyUsage: regularrp.KeyUsageSign, Algorithm: api.KeyAlgorithmEd25519,
-				PublicKey: append([]byte{}, k.PublicKey[:]...),
+				KeyId: k.KeyID, KeyUsage: regularrp.KeyUsageSign, Algorithm: api.KeyAlgorithmMlDsa65,
+				PublicKey: append([]byte{}, k.PublicKey...),
 			},
 			Status: regularrp.KeyStatus{Kind: regularrp.KeyStatusUsable},
 		})
@@ -120,7 +119,10 @@ func (kr *LocalKeyring) forceSign(t *testing.T, keyID string, body []byte) (sign
 		t.Fatalf("no local key %q", keyID)
 	}
 	message := signatureInput(BatchSignatureTag, body)
-	sig := ed25519.Sign(ed25519.NewKeyFromSeed(signer.PrivateKeyBytes), message)
+	sig, err := signMessage([seedSize]byte(signer.PrivateKeyBytes), message)
+	if err != nil {
+		t.Fatalf("signing: %v", err)
+	}
 	return base64.RawURLEncoding.EncodeToString(sig), keyID
 }
 

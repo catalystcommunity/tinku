@@ -6,10 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
+	regularrp "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go"
 	log "github.com/sirupsen/logrus"
 
 	"github.com/catalystcommunity/tinku/api/internal/config"
@@ -32,10 +32,10 @@ type PKIClient interface {
 // AuthService implements csil.AuthService.
 //
 // Only begin-login, logout and whoami are CSIL ops. The middle of the flow —
-// the identity provider redirecting the browser back — cannot be: an IDP
-// redirects to a plain GET URL and has no way to POST a CSIL-RPC envelope.
-// That step is `GET /auth/callback`, and CompleteLogin below is what it
-// calls, so the two entry points share one implementation.
+// the identity provider sending the browser back — cannot be: an IDP posts a
+// plain HTML form and has no way to send a CSIL-RPC envelope. That step is
+// `POST /auth/callback`, and CompleteLogin below is what it calls, so the two
+// entry points share one implementation.
 type AuthService struct {
 	Store store.Store
 	Cfg   config.Config
@@ -51,7 +51,9 @@ type AuthService struct {
 var _ csil.AuthService = (*AuthService)(nil)
 
 // BeginLogin mints a self-verifying nonce, has the RP sign an auth request
-// bound to it, and returns the IDP URL for the SPA to navigate to.
+// bound to it, and returns the form that the SPA posts to the IDP. The
+// signed request is a form field, not a query parameter: with a post-quantum
+// signature it is too large for a URL.
 func (s *AuthService) BeginLogin(ctx context.Context, req csil.BeginLoginRequest) (csil.BeginLoginResponse, error) {
 	domain := strings.TrimSpace(req.Domain)
 	if domain == "" {
@@ -68,10 +70,14 @@ func (s *AuthService) BeginLogin(ctx context.Context, req csil.BeginLoginRequest
 		return csil.BeginLoginResponse{}, Unavailable("could not reach the identity service")
 	}
 
-	query := url.Values{}
-	query.Set("signed_request", signedRequest)
+	form, err := regularrp.AuthorizeForm(s.Cfg.LinkkeysIDPURL, signedRequest, "")
+	if err != nil {
+		log.WithError(err).Error("begin-login: could not build the authorize form")
+		return csil.BeginLoginResponse{}, Unavailable("could not reach the identity service")
+	}
 	return csil.BeginLoginResponse{
-		RedirectUrl: strings.TrimRight(s.Cfg.LinkkeysIDPURL, "/") + "/auth/authorize?" + query.Encode(),
+		AuthorizeUrl:  form.Action,
+		SignedRequest: form.Fields.Get("signed_request"),
 	}, nil
 }
 
@@ -133,7 +139,7 @@ type LoginResult struct {
 }
 
 // CompleteLogin is the second half of the login flow, called by
-// `GET /auth/callback`: decrypt the token the IDP returned, verify the
+// `POST /auth/callback`: decrypt the token the IDP returned, verify the
 // assertion against the IDP's published keys, check the audience and the
 // nonce we minted in BeginLogin, upsert the user, and mint a session.
 //

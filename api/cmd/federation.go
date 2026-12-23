@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strconv"
@@ -85,7 +86,7 @@ func federationGenerateKeys(flags map[string]string) error {
 
 	fmt.Fprintf(os.Stderr, "generated %d signing key(s) for %s:\n", len(kr.Keys()), address)
 	for _, k := range kr.Keys() {
-		fmt.Fprintf(os.Stderr, "  key_id=%s public_key=%s\n", k.KeyID, publicKeyHex(k.PublicKey))
+		fmt.Fprintf(os.Stderr, "  key_id=%s public_key=%s\n", k.KeyID, hex.EncodeToString(k.PublicKey))
 	}
 	fmt.Fprintln(os.Stderr,
 		"\nThe JSON on stdout is a SECRET. Put it in your secret store as TINKU_FEDERATION_SIGNING_KEYS.\n"+
@@ -100,13 +101,4 @@ func federationGenerateKeys(flags map[string]string) error {
 	}
 	fmt.Fprintln(os.Stdout)
 	return nil
-}
-
-func publicKeyHex(pub [32]byte) string {
-	const hexDigits = "0123456789abcdef"
-	out := make([]byte, 0, 64)
-	for _, b := range pub {
-		out = append(out, hexDigits[b>>4], hexDigits[b&0x0f])
-	}
-	return string(out)
 }

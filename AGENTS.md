@@ -172,7 +172,7 @@ SDK module has no tag of its own). There are no `/v1alpha/*.json` routes.
   keeps consent for each application, so a change to the ID makes every
   person consent again.
 - The SDK types are typed: times are `time.Time`, closed vocabularies are
-  enums (`api.KeyAlgorithmEd25519`, `api.ClaimValueTypeText`). Linkkeys signs
+  enums (`api.KeyAlgorithmMlDsa65`, `api.ClaimValueTypeText`). Linkkeys signs
   a time as whole seconds; send `federation.wholeSeconds(t)` in a signed
   request. A fake `api.Transport` needs `Call` and `CallReply`: the `Rp` ops
   use `CallReply` and name the variant with `api.Encode<Op>Reply`.
@@ -180,6 +180,14 @@ SDK module has no tag of its own). There are no `/v1alpha/*.json` routes.
   required claim, so a claim tinku depends on must be required.
   `CompleteLogin` reads the claims from `userinfo-fetch` and refuses a login
   with no handle. Never fall back to the assertion's user ID: it is opaque.
+- The signed request and the token are post-quantum and too large for a URL.
+  `begin-login` returns `authorize_url` and `signed_request`, and the client
+  sends them with `postForm`. The callback is `POST /auth/callback`. It is a
+  cross-site POST, so the browser sends no `SameSite=Lax` cookie with it. Do
+  not read a cookie there.
+- The `*_FINGERPRINTS` settings are the `fp=` values of a domain's DNS
+  record, not TLS certificate pins. The server proves a key on each
+  connection.
 - `CompleteLogin` checks the domain, the audience, the nonce and the times.
   `verify-assertion` checks only the signature.
 - `api/internal/server/login_test.go` pins the wire payload with a fake RP
@@ -212,6 +220,11 @@ to leak.
 not call a crypto library from delivery code. The only scheme today
 authenticates nothing and refuses to build outside a dev environment; the
 real one replaces it at the seam.
+
+**Every federation signature is ML-DSA-65.** The keyring secret is version 2.
+Version 1 held Ed25519 seeds, which have the same length, so `LoadKeyring`
+refuses it by version. A signature is 4412 characters in base64: a schema
+limit on a signature must allow that.
 
 **"Unset" is a third state.** `PublishSetting` is unset, in or out at each
 of three levels, and unset means "the level above decides". Never model it
