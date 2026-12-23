@@ -846,6 +846,42 @@ func TestSeriesDaysAreCalendarDaysInTheSeriesZone(t *testing.T) {
 	}
 }
 
+// The store reads the next occurrence against the real clock, in SQL, not
+// against the clock of the test. This test thus starts at the real date. With
+// the fixed date of newTestEnv, it would fail when the last occurrence that
+// the series materialized goes by.
+func TestSeriesReportsItsNextOccurrence(t *testing.T) {
+	env := newTestEnv(t)
+	env.advance(time.Since(env.clock()))
+	ada, _ := env.login(t, "ada")
+	gathering := env.createGathering(t, ada, "Board Games")
+
+	weekday := csil.Weekday("thursday")
+	resp := env.call(t, ada, "event", "create-event-series",
+		mustEncode(csil.EncodeCreateEventSeriesRequest(csil.CreateEventSeriesRequest{
+			GatheringId:     gathering.Id,
+			Title:           "Thursday Catan",
+			Description:     "every Thursday",
+			IsOnline:        true,
+			Recurrence:      csil.RecurrenceRule{Freq: "weekly", Interval: 1, Weekday: &weekday},
+			StartsOn:        env.today(),
+			StartTime:       "19:00",
+			DurationMinutes: 120,
+			Timezone:        "America/Denver",
+		})))
+	requireReply(t, resp, "EventSeries", "event/create-event-series")
+	series, err := csil.DecodeEventSeries(resp.Payload)
+	if err != nil {
+		t.Fatalf("decoding EventSeries: %v", err)
+	}
+	if series.NextOccurrenceAt == nil {
+		t.Fatal("a series with occurrences ahead of it reports no next occurrence")
+	}
+	if !series.NextOccurrenceAt.After(env.clock()) {
+		t.Errorf("next occurrence %s is not after %s", series.NextOccurrenceAt, env.clock())
+	}
+}
+
 // A series produces ordinary events. This is the claim the whole model rests
 // on: after creating one rule, the gathering's event listing is full of
 // events nobody created one at a time.
@@ -879,10 +915,6 @@ func TestSeriesMaterializesRealEvents(t *testing.T) {
 	if series.OccurrenceCount != 12 {
 		t.Errorf("materialized %d occurrences, want 12", series.OccurrenceCount)
 	}
-	if series.NextOccurrenceAt == nil {
-		t.Fatal("a series with occurrences ahead of it reports no next occurrence")
-	}
-
 	// Those occurrences are events, indistinguishable from any other except
 	// for carrying series_id.
 	resp = env.call(t, ada, "event", "list-events",
