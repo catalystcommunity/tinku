@@ -2,7 +2,6 @@ package federation
 
 import (
 	"context"
-	"crypto/ed25519"
 	"fmt"
 	"time"
 
@@ -71,7 +70,7 @@ func (e *Enroller) requestedKeyLifetime() time.Duration {
 	return 90 * 24 * time.Hour
 }
 
-// RenewKey renews keyID's attestation. An Ed25519 signing key proves
+// RenewKey renews keyID's attestation. A signing key proves
 // possession by signing for itself — see docs/application-keys.md, "To
 // renew an attestation" — so this needs no sibling signatures, only
 // keyID's own key.
@@ -94,14 +93,14 @@ func (e *Enroller) RenewKey(ctx context.Context, keyID string) (api.SignedApplic
 		InstanceId:    e.Instance.InstanceID,
 		Purpose:       regularrp.PurposeRenew,
 		KeyUsage:      regularrp.KeyUsageSign,
-		Algorithm:     api.KeyAlgorithmEd25519,
+		Algorithm:     applicationKeyCryptoAlgorithm,
 	})
 	if err != nil {
 		return api.SignedApplicationKeyAttestation{}, false, fmt.Errorf("federation: starting a renewal challenge for %q: %w", keyID, err)
 	}
 	if challenge.Challenge == nil {
 		return api.SignedApplicationKeyAttestation{}, false, fmt.Errorf(
-			"federation: renewal challenge for %q carried no plaintext challenge (an ed25519 key cannot open a sealed one)", keyID)
+			"federation: renewal challenge for %q carried no plaintext challenge (a signing key cannot open a sealed one)", keyID)
 	}
 
 	now := e.now()
@@ -146,7 +145,10 @@ func (e *Enroller) SubmitAddition(ctx context.Context, newKeyID string) (api.Sig
 	if !ok {
 		return api.SignedApplicationKeyAttestation{}, fmt.Errorf("federation: no local key %q to add", newKeyID)
 	}
-	publicKey := []byte(ed25519.NewKeyFromSeed(newSigner.PrivateKeyBytes).Public().(ed25519.PublicKey))
+	publicKey, ok := e.Keyring.publicKey(newKeyID)
+	if !ok {
+		return api.SignedApplicationKeyAttestation{}, fmt.Errorf("federation: no local key %q to add", newKeyID)
+	}
 
 	challenge, err := e.Client.StartKeyChallenge(ctx, api.StartApplicationKeyChallengeRequest{
 		SubjectUserId: e.Instance.SubjectUserID,
@@ -154,7 +156,8 @@ func (e *Enroller) SubmitAddition(ctx context.Context, newKeyID string) (api.Sig
 		InstanceId:    e.Instance.InstanceID,
 		Purpose:       regularrp.PurposeAdd,
 		KeyUsage:      regularrp.KeyUsageSign,
-		Algorithm:     api.KeyAlgorithmEd25519,
+		Algorithm:     applicationKeyCryptoAlgorithm,
+		PublicKey:     publicKey,
 	})
 	if err != nil {
 		return api.SignedApplicationKeyAttestation{}, fmt.Errorf("federation: starting an addition challenge for %q: %w", newKeyID, err)
@@ -172,7 +175,7 @@ func (e *Enroller) SubmitAddition(ctx context.Context, newKeyID string) (api.Sig
 		InstanceId:                  e.Instance.InstanceID,
 		KeyId:                       newKeyID,
 		KeyUsage:                    regularrp.KeyUsageSign,
-		Algorithm:                   api.KeyAlgorithmEd25519,
+		Algorithm:                   applicationKeyCryptoAlgorithm,
 		PublicKey:                   publicKey,
 		Fingerprint:                 regularrp.Fingerprint(publicKey),
 		RequestedKeyLifetimeSeconds: int64(e.requestedKeyLifetime().Seconds()),

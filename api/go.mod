@@ -5,8 +5,9 @@ go 1.26.4
 replace github.com/catalystcommunity/tinku/coredb => ../coredb
 
 require (
-	github.com/catalystcommunity/linkkeys/sdks/regular-rp/go v0.0.0-20261125192355-e7cfb3d61d89
+	github.com/catalystcommunity/linkkeys/sdks/regular-rp/go v0.0.0-20261223043149-4db0c9bfb941
 	github.com/catalystcommunity/tinku/coredb v0.0.0-00010101000000-000000000000
+	github.com/cloudflare/circl v1.6.5
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/prometheus/client_golang v1.24.1
 	github.com/rs/cors v1.11.1

@@ -2,9 +2,13 @@ package federation
 
 import (
 	"context"
-	"crypto/ed25519"
+	"strings"
 	"testing"
 	"time"
+
+	regularrp "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go"
+
+	"github.com/catalystcommunity/tinku/api/internal/csil"
 )
 
 func TestNewKeyringRefusesFewerThanMinimum(t *testing.T) {
@@ -161,18 +165,18 @@ func TestMarshalAndLoadKeyringRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("signing before the round trip: %v", err)
 	}
-	var pub ed25519.PublicKey
+	var pub []byte
 	for _, k := range loaded.Keys() {
 		if k.KeyID == keyID {
-			pub = k.PublicKey[:]
+			pub = k.PublicKey
 		}
 	}
 	if pub == nil {
 		t.Fatalf("loaded keyring has no key %q", keyID)
 	}
 	sigBytes := decodeSigOrFail(t, signature)
-	if !ed25519.Verify(pub, signatureInput(BatchSignatureTag, body), sigBytes) {
-		t.Error("a signature made before MarshalSecret/LoadKeyring did not verify against the loaded key")
+	if err := regularrp.VerifySignature(regularrp.AlgorithmMlDsa65, pub, signatureInput(BatchSignatureTag, body), sigBytes); err != nil {
+		t.Errorf("a signature made before MarshalSecret/LoadKeyring did not verify against the loaded key: %v", err)
 	}
 }
 
@@ -180,17 +184,45 @@ func TestLoadKeyringRejectsMalformedInput(t *testing.T) {
 	for name, data := range map[string][]byte{
 		"not json":       []byte("not json"),
 		"empty object":   []byte(`{}`),
-		"wrong version":  []byte(`{"version":2,"address":"a@b","keys":[{"key_id":"k","seed":"AAAA"}]}`),
-		"no keys":        []byte(`{"version":1,"address":"a@b","keys":[]}`),
-		"bad seed":       []byte(`{"version":1,"address":"a@b","keys":[{"key_id":"k1","seed":"not-base64!!"},{"key_id":"k2","seed":"not-base64!!"}]}`),
-		"duplicate ids":  []byte(`{"version":1,"address":"a@b","keys":[{"key_id":"k1","seed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},{"key_id":"k1","seed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}`),
-		"too few active": []byte(`{"version":1,"address":"a@b","keys":[{"key_id":"k1","seed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}`),
+		"wrong version":  []byte(`{"version":3,"address":"a@b","keys":[{"key_id":"k","seed":"AAAA"}]}`),
+		"no keys":        []byte(`{"version":2,"address":"a@b","keys":[]}`),
+		"bad seed":       []byte(`{"version":2,"address":"a@b","keys":[{"key_id":"k1","seed":"not-base64!!"},{"key_id":"k2","seed":"not-base64!!"}]}`),
+		"duplicate ids":  []byte(`{"version":2,"address":"a@b","keys":[{"key_id":"k1","seed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},{"key_id":"k1","seed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}`),
+		"too few active": []byte(`{"version":2,"address":"a@b","keys":[{"key_id":"k1","seed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := LoadKeyring(data); err == nil {
 				t.Errorf("%s: LoadKeyring accepted malformed input", name)
 			}
 		})
+	}
+}
+
+// TestLoadKeyringRefusesEd25519Keys: a version 1 keyring is well formed, and
+// its seeds have the length of an ML-DSA-65 seed. It must not load as other
+// keys.
+func TestLoadKeyringRefusesEd25519Keys(t *testing.T) {
+	old := []byte(`{"version":1,"address":"a@b","keys":[{"key_id":"k1","seed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},{"key_id":"k2","seed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}`)
+	_, err := LoadKeyring(old)
+	if err == nil || !strings.Contains(err.Error(), "generate-keys") {
+		t.Fatalf("error = %v, want one that tells the operator to generate new keys", err)
+	}
+}
+
+// TestASignatureFitsTheSchema: the wire field holds at most 8000 characters
+// (csil/types/federation.csil). The limit was 4000, which an ML-DSA-65
+// signature does not fit.
+func TestASignatureFitsTheSchema(t *testing.T) {
+	kr := newTestKeyring(t, "tinku@example.test")
+	signature, _ := signBatch(t, kr, []byte("body"))
+	if len(signature) != 4412 {
+		t.Errorf("signature is %d characters, want 4412", len(signature))
+	}
+	delivery := csil.SignedDelivery{
+		SenderAddress: kr.Address(), Algorithm: kr.Algorithm(), KeyId: "k", Signature: signature,
+	}
+	if err := delivery.Validate(); err != nil {
+		t.Errorf("the schema refuses a real signature: %v", err)
 	}
 }
 

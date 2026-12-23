@@ -10,7 +10,7 @@
 // Two schemes exist today:
 //
 //   - ApplicationKeyVerifier (verify.go) and LocalKeyring (keyring.go) are
-//     the real ones. This instance holds its own Ed25519 signing keys and
+//     the real ones. This instance holds its own ML-DSA-65 signing keys and
 //     signs its own batches; a peer verifies a batch against a short-lived
 //     linkkeys attestation of the signing key, fetched through this
 //     instance's regular RP. See docs/application-keys.md in the linkkeys

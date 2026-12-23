@@ -3,9 +3,10 @@
 ;; Flow: the SPA calls begin-login with the linkkeys domain the user is
 ;; authenticating against. The api asks its relying-party (RP) sidecar to
 ;; sign an auth request bound to a self-verifying nonce, and returns the IDP
-;; URL for the SPA to open. The IDP redirects the browser back to the
-;; HTTP-native `GET /auth/callback` route (an IDP can only redirect a
-;; browser to a plain GET URL, never POST a CSIL-RPC envelope), which
+;; URL and the signed request. The SPA sends them as a form POST: a
+;; post-quantum signed request is too large for a URL. The IDP sends the
+;; browser back to the HTTP-native `POST /auth/callback` route with a form
+;; field (an IDP cannot send a CSIL-RPC envelope), which
 ;; decrypts and verifies the assertion, upserts the `users` row, and mints
 ;; tinku's own session cookie. whoami then reflects that cookie.
 ;;
@@ -22,11 +23,16 @@ BeginLoginRequest = {
     domain: text .size (1..253)
 }
 
-;;; Where the SPA must navigate the browser to continue the login flow. The
-;;; signed request inside this URL carries the self-verifying nonce.
+;;; What the SPA must send to the identity provider to continue the login
+;;; flow: a top-level form POST to `authorize_url` with the one field
+;;; `signed_request`. The signed request carries the self-verifying nonce.
 BeginLoginResponse = {
     ;;; Absolute URL of the identity provider's authorize page.
-    redirect_url: text
+    authorize_url: text,
+
+    ;;; The value of the form field `signed_request`. It is several kilobytes,
+    ;;; so it must not go in a URL.
+    signed_request: text
 }
 
 ;;; The caller's own profile, as returned by whoami. Every field is

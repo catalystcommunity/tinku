@@ -362,8 +362,10 @@ The full flow uses a linkkeys relying party:
    The relying party takes the application from its API-key account. The
    request asks for claims:
    `handle` is required and `display_name` is optional.
-3. The API gives the identity-provider URL to the client.
-4. The identity provider sends the browser to `GET /auth/callback`.
+3. The API gives the identity-provider URL and the signed request to the
+   client. The client sends the browser there with a form `POST`.
+4. The identity provider sends the browser to `POST /auth/callback`. The
+   token is in the form field `encrypted_token`.
 5. The API decrypts the token and verifies the assertion, the domain, the
    application, the audience, the nonce, and the times.
 6. The API gets the released claims with `userinfo-fetch`. A login without
@@ -371,7 +373,10 @@ The full flow uses a linkkeys relying party:
 7. The API makes a user record and a session. It sets the session cookie.
 
 Step 4 is not a CSIL operation. An identity provider can only send a
-browser to a plain GET URL.
+browser with a plain HTML form.
+
+The signed request and the token are in form bodies because they are
+post-quantum. They are too large for a URL.
 
 The session belongs to tinku. Linkkeys verifies the identity only. The
 database holds the SHA-256 of the cookie value, not the value.
@@ -382,7 +387,7 @@ Set these to make the flow work:
 TINKU_LINKKEYS_IDP_DOMAIN=idp.example.com
 TINKU_LINKKEYS_IDP_URL=https://idp.example.com
 TINKU_LINKKEYS_RP_TCP_ADDRESS=linkkeys-rp:4987
-TINKU_LINKKEYS_RP_FINGERPRINTS=<sha256 hex of the RP TLS key>
+TINKU_LINKKEYS_RP_FINGERPRINTS=<the fp= values of the RP domain, comma-separated>
 TINKU_LINKKEYS_PKI_API_KEY=<the RP API key>
 TINKU_APP_CALLBACK_URL=https://tinku.example.com/auth/callback
 TINKU_SESSION_NONCE_SECRET=<a fixed random value>
@@ -390,6 +395,9 @@ TINKU_SESSION_NONCE_SECRET=<a fixed random value>
 
 Without them, `auth.begin-login` refuses and the reads still work. Use
 `--dev-auth` for local work.
+
+The relying party must run linkkeys 0.17.0 or later. The API cannot
+connect to an earlier release.
 
 Linkkeys keeps consent for each application. From linkkeys v0.16.11 the
 relying party takes the application from the API-key account. Make that

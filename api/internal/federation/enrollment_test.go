@@ -2,7 +2,6 @@ package federation
 
 import (
 	"context"
-	"crypto/ed25519"
 	"testing"
 	"time"
 
@@ -101,7 +100,7 @@ func TestEnrollerRenewKeyBuildsAndSubmitsASelfSignedRenewal(t *testing.T) {
 	attestation := api.ApplicationKeyAttestation{
 		SubjectUserId: instance.SubjectUserID, SubjectDomain: instance.SubjectDomain,
 		ApplicationId: instance.ApplicationID, InstanceId: instance.InstanceID,
-		KeyId: targetKeyID, KeyUsage: api.KeyUsageSign, Algorithm: api.KeyAlgorithmEd25519,
+		KeyId: targetKeyID, KeyUsage: api.KeyUsageSign, Algorithm: api.KeyAlgorithmMlDsa65,
 		AttestedAt: at(t, "2026-01-01T00:00:00Z"), AttestationExpiresAt: at(t, "2026-01-02T00:00:00Z"),
 		KeyCreatedAt: at(t, "2025-01-01T00:00:00Z"), KeyExpiresAt: at(t, "2027-01-01T00:00:00Z"),
 	}
@@ -141,7 +140,7 @@ func TestEnrollerRenewKeyBuildsAndSubmitsASelfSignedRenewal(t *testing.T) {
 	}
 
 	// The submitted renewal must actually be signed by the target key
-	// itself (an Ed25519 key proves possession by signing for itself) and
+	// itself (a signing key proves possession by signing for itself) and
 	// must carry the challenge the fake home domain issued.
 	req, err := api.DecodeRenewApplicationKeyAttestationRequest(fake.lastPayload)
 	if err != nil {
@@ -158,7 +157,7 @@ func TestEnrollerRenewKeyBuildsAndSubmitsASelfSignedRenewal(t *testing.T) {
 		t.Error("submitted renewal does not carry the issued challenge")
 	}
 	if req.Request.PossessionProof == nil {
-		t.Fatal("an ed25519 renewal was submitted with no possession proof")
+		t.Fatal("a signing-key renewal was submitted with no possession proof")
 	}
 	// regularrp.PossessionSignatureInput is the exported form of the same
 	// tag-wrapping construction sign.go's signatureInput uses under
@@ -166,8 +165,8 @@ func TestEnrollerRenewKeyBuildsAndSubmitsASelfSignedRenewal(t *testing.T) {
 	// exactly the bytes the possession proof was made over.
 	proofMessage := regularrp.PossessionSignatureInput(req.Request.Renewal)
 	pub := findPublicKey(kr, targetKeyID)
-	if !ed25519.Verify(pub, proofMessage, *req.Request.PossessionProof) {
-		t.Error("the possession proof does not verify against the target key's own public key")
+	if err := regularrp.VerifySignature(regularrp.AlgorithmMlDsa65, pub, proofMessage, *req.Request.PossessionProof); err != nil {
+		t.Errorf("the possession proof does not verify against the target key's own public key: %v", err)
 	}
 }
 
@@ -186,7 +185,7 @@ func TestEnrollerRenewKeyRejectsAnUnknownKey(t *testing.T) {
 func findPublicKey(kr *LocalKeyring, keyID string) []byte {
 	for _, k := range kr.Keys() {
 		if k.KeyID == keyID {
-			return k.PublicKey[:]
+			return k.PublicKey
 		}
 	}
 	return nil

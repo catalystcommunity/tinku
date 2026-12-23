@@ -838,8 +838,8 @@ func (v *SignedDelivery) Validate() error {
 	if len(v.Signature) < 1 {
 		return fmt.Errorf("field 'Signature' must have at least 1 elements")
 	}
-	if len(v.Signature) > 4000 {
-		return fmt.Errorf("field 'Signature' must have at most 4000 elements")
+	if len(v.Signature) > 8000 {
+		return fmt.Errorf("field 'Signature' must have at most 8000 elements")
 	}
 	return nil
 }
@@ -914,8 +914,8 @@ func (v *SignedPeeringRequest) Validate() error {
 	if len(v.Signature) < 1 {
 		return fmt.Errorf("field 'Signature' must have at least 1 elements")
 	}
-	if len(v.Signature) > 4000 {
-		return fmt.Errorf("field 'Signature' must have at most 4000 elements")
+	if len(v.Signature) > 8000 {
+		return fmt.Errorf("field 'Signature' must have at most 8000 elements")
 	}
 	return nil
 }

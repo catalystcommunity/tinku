@@ -83,8 +83,8 @@ func usableKeys(kr *federation.LocalKeyring) regularrp.VerifiedApplicationKeySet
 		}
 		set.Keys = append(set.Keys, regularrp.VerifiedApplicationKey{
 			Attestation: api.ApplicationKeyAttestation{
-				KeyId: k.KeyID, KeyUsage: regularrp.KeyUsageSign, Algorithm: api.KeyAlgorithmEd25519,
-				PublicKey: append([]byte{}, k.PublicKey[:]...),
+				KeyId: k.KeyID, KeyUsage: regularrp.KeyUsageSign, Algorithm: api.KeyAlgorithmMlDsa65,
+				PublicKey: append([]byte{}, k.PublicKey...),
 			},
 			Status: regularrp.KeyStatus{Kind: regularrp.KeyStatusUsable},
 		})

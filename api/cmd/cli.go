@@ -38,7 +38,7 @@ Commands:
             and refused unless --env is dev or nonprod. There is no password:
             development sign-in carries no credential.
   federation generate-keys
-            Generate a local Ed25519 federation signing keyring (3 keys by
+            Generate a local ML-DSA-65 federation signing keyring (3 keys by
             default) and print it as JSON on stdout, for
             TINKU_FEDERATION_SIGNING_KEYS. The public keys still need
             enrolling at your linkkeys home domain before any peer can
@@ -78,8 +78,8 @@ Linkkeys (the first six are needed before login works):
                                 The relying-party server's CSIL-RPC endpoint
                                 [env: TINKU_LINKKEYS_RP_TCP_ADDRESS]
   --linkkeys-rp-fingerprints=LIST
-                                Comma-separated SHA-256 hex pins of the RP
-                                server's TLS key
+                                Comma-separated fp= values of the RP domain's
+                                _linkkeys DNS record
                                 [env: TINKU_LINKKEYS_RP_FINGERPRINTS]
   --linkkeys-pki-api-key=KEY    Relying-party API key
                                 [env: TINKU_LINKKEYS_PKI_API_KEY]

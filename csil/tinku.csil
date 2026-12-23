@@ -2,7 +2,7 @@
 ;; and anything added later) is a generated consumer of this file; nothing
 ;; talks to tinku-api except CSIL-RPC (CBOR over `POST /csil/v1/rpc`)
 ;; dispatched by (service, op) exactly as declared here. The one exception is
-;; `GET /auth/callback`, which an identity provider must be able to reach as
+;; `POST /auth/callback`, which an identity provider must be able to reach as
 ;; a plain browser redirect.
 ;;
 ;; Layout: this file includes the shared types under csil/types/*.csil and
@@ -43,11 +43,11 @@ options {
 
 ;;; Login via linkkeys (`user@domain` identity) and session lifecycle. Only
 ;;; begin-login, logout and whoami ride CSIL-RPC; the callback itself is the
-;;; HTTP-native `GET /auth/callback` route, outside this schema.
+;;; HTTP-native `POST /auth/callback` route, outside this schema.
 @wire-id(1)
 service AuthService {
     ;;; Start a login. The api signs a self-verifying nonce and returns the
-    ;;; identity-provider URL for the browser to open.
+    ;;; identity-provider URL and the signed request for the browser to POST.
     @wire-id(0)
     begin-login: BeginLoginRequest -> BeginLoginResponse / ServiceError,
 

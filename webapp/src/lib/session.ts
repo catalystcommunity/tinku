@@ -11,6 +11,7 @@
 import type { UserProfile } from "~/gen/types.gen";
 import { cell } from "~/state/store";
 import { api } from "~/lib/api";
+import { postForm } from "~/lib/postForm";
 import { TinkuServiceError } from "./errors";
 
 export type SessionUser = UserProfile | null | undefined;
@@ -51,8 +52,8 @@ async function refresh(): Promise<void> {
 }
 
 async function beginLogin(domain: string): Promise<void> {
-  const { redirectUrl } = await api.auth.beginLogin({ domain });
-  window.location.assign(redirectUrl);
+  const { authorizeUrl, signedRequest } = await api.auth.beginLogin({ domain });
+  postForm(authorizeUrl, { signed_request: signedRequest });
 }
 
 async function devLogin(handle: string, domain: string): Promise<void> {

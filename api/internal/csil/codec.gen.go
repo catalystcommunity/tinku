@@ -1321,8 +1321,9 @@ func csilEncBeginLoginResponse(csilV BeginLoginResponse, csilDepth int) (cborVal
 	if csilDepth > csilRtEncDepthLimit {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
-	csilEntries := make(cborMap, 0, 1)
-	csilEntries = append(csilEntries, cborEntry{cborText("redirect_url"), cborText(csilV.RedirectUrl)})
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("authorize_url"), cborText(csilV.AuthorizeUrl)})
+	csilEntries = append(csilEntries, cborEntry{cborText("signed_request"), cborText(csilV.SignedRequest)})
 	return csilEntries, nil
 }
 
@@ -1330,7 +1331,7 @@ func csilEncBeginLoginResponse(csilV BeginLoginResponse, csilDepth int) (cborVal
 func csilDecBeginLoginResponse(csilRoot cborValue) (BeginLoginResponse, error) {
 	var csilOut BeginLoginResponse
 	{
-		csilField, csilErr := cborRequire(csilRoot, "redirect_url")
+		csilField, csilErr := cborRequire(csilRoot, "authorize_url")
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
@@ -1338,7 +1339,18 @@ func csilDecBeginLoginResponse(csilRoot cborValue) (BeginLoginResponse, error) {
 		if csilErr != nil {
 			return csilOut, csilErr
 		}
-		csilOut.RedirectUrl = csilVal
+		csilOut.AuthorizeUrl = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "signed_request")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.SignedRequest = csilVal
 	}
 	return csilOut, nil
 }

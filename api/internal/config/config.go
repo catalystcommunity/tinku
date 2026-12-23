@@ -102,7 +102,7 @@ type Config struct {
 	LinkkeysLegacyPKIURL string
 
 	// AppCallbackURL is the absolute URL the identity provider redirects
-	// back to: tinku-api's own `GET /auth/callback`, not a SPA route. It
+	// back to: tinku-api's own `POST /auth/callback`, not a SPA route. It
 	// is what the signed auth request is bound to.
 	AppCallbackURL string
 	// PostLoginRedirectURL is where /auth/callback sends the browser once
@@ -160,7 +160,7 @@ type Config struct {
 	// not a fault.
 	FederationRateDelay time.Duration
 
-	// FederationSigningKeys is this instance's OWN Ed25519 federation
+	// FederationSigningKeys is this instance's OWN ML-DSA-65 federation
 	// signing keyring, as JSON produced by federation.LocalKeyring.MarshalSecret
 	// (see `tinku federation generate-keys`). It is a SECRET: private key
 	// seeds, not just public material. It belongs in whatever secret store
